@@ -1,0 +1,13 @@
+{
+  "name": "findmcp",
+  "version": "1.0.0",
+  "description": "A zero-dependency MCP server (and CLI) that lets Claude and other AI assistants search and read a local folder — ranked full-text search, grep, and safe file reading, confined to one directory.",
+  "type": "module",
+  "license": "MIT",
+  "bin": { "findmcp": "bin/findmcp.js" },
+  "files": ["bin", "lib"],
+  "scripts": { "test": "node --test" },
+  "engines": { "node": ">=20" },
+  "repository": "github:velutinous/findmcp",
+  "keywords": ["mcp", "model-context-protocol", "search", "bm25", "full-text-search", "grep", "claude", "ai-tools", "zero-dependencies"]
+}

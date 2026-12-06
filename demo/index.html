@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>findmcp — let Claude search your files (Model Context Protocol server)</title>
+<meta name="description" content="A live demo of findmcp: a zero-dependency MCP server that gives Claude ranked search, grep and safe reading over a local folder. Try the real engine in your browser." />
+<meta property="og:title" content="findmcp — let Claude search your files" />
+<meta property="og:description" content="A zero-dependency MCP server that gives Claude ranked BM25 search, grep and safe reading over one local folder. This page runs the real engine in your browser." />
+<meta property="og:type" content="website" />
+<meta property="og:image" content="https://velutinous.github.io/findmcp/demo/social.png" />
+<meta name="twitter:card" content="summary_large_image" />
+<style>
+  :root {
+    --bg: #0B0B14; --panel: #12121c; --panel2: #0e0e16; --line: rgba(255,255,255,.1);
+    --ink: #E9E9F2; --dim: #9A9AB2; --faint: #6c6c86;
+    --purple: #9B7BFF; --green: #2CE59B; --amber: #FFCB6B;
+    --hit: rgba(255,203,107,.22);
+    --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+    --sans: -apple-system, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: radial-gradient(1200px 600px at 82% -10%, rgba(155,123,255,.15), transparent 60%),
+                 radial-gradient(1000px 600px at -10% 110%, rgba(44,229,155,.10), transparent 60%), var(--bg);
+         color: var(--ink); font-family: var(--sans); -webkit-font-smoothing: antialiased; line-height: 1.5; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 40px 22px 60px; }
+  header h1 { font-size: 30px; margin: 0 0 6px; letter-spacing: -.5px; }
+  header h1 .dot { color: var(--green); }
+  header p { color: var(--dim); margin: 0; max-width: 76ch; }
+  header code { font-family: var(--mono); font-size: .9em; color: var(--ink); background: rgba(255,255,255,.06); padding: 1px 5px; border-radius: 5px; }
+
+  .bar { display: flex; gap: 12px; align-items: center; margin: 26px 0 4px; flex-wrap: wrap; }
+  .search { position: relative; flex: 1; min-width: 260px; }
+  .search input { width: 100%; background: #0a0a12; border: 1px solid var(--line); border-radius: 12px; color: var(--ink);
+    font-family: var(--sans); font-size: 15px; padding: 13px 14px 13px 40px; }
+  .search input:focus { outline: none; border-color: var(--purple); box-shadow: 0 0 0 3px rgba(155,123,255,.18); }
+  .search svg { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); width: 17px; height: 17px; stroke: var(--faint); fill: none; }
+  .seg { display: inline-flex; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
+  .seg button { background: none; border: none; color: var(--dim); padding: 8px 15px; border-radius: 999px; cursor: pointer; font-size: 13px; font-weight: 600; font-family: var(--mono); }
+  .seg button.active { color: #06060c; background: linear-gradient(90deg, var(--purple), var(--green)); }
+  .hint { color: var(--faint); font-size: 12.5px; margin: 8px 2px 0; }
+  .chips { margin: 10px 0 2px; display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
+  .chips span { color: var(--faint); font-size: 12.5px; }
+  .chips button { background: var(--panel); border: 1px solid var(--line); color: var(--dim); border-radius: 999px; padding: 5px 11px; font-size: 12.5px; cursor: pointer; font-family: var(--mono); }
+  .chips button:hover { color: var(--ink); border-color: var(--purple); }
+
+  .grid { display: grid; grid-template-columns: 1fr 300px; gap: 18px; margin-top: 20px; align-items: start; }
+  @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } .side { order: -1; } }
+
+  .results { display: flex; flex-direction: column; gap: 10px; }
+  .card { background: linear-gradient(180deg, var(--panel), var(--panel2)); border: 1px solid var(--line); border-radius: 14px; padding: 13px 15px; }
+  .card .top { display: flex; align-items: baseline; gap: 10px; }
+  .card .path { font-family: var(--mono); font-size: 13.5px; color: var(--ink); font-weight: 600; }
+  .card .path .ln { color: var(--faint); font-weight: 400; }
+  .card .score { margin-left: auto; font-family: var(--mono); font-size: 11.5px; color: var(--faint); }
+  .card .bar-wrap { height: 3px; background: rgba(255,255,255,.06); border-radius: 3px; margin: 9px 0 10px; overflow: hidden; }
+  .card .bar-fill { height: 100%; background: linear-gradient(90deg, var(--purple), var(--green)); border-radius: 3px; }
+  .snip { font-family: var(--mono); font-size: 12.5px; color: var(--dim); white-space: pre-wrap; word-break: break-word; line-height: 1.65; margin: 0; }
+  .snip mark { background: var(--hit); color: var(--amber); border-radius: 3px; padding: 0 1px; }
+  .snip .ctx { color: var(--faint); }
+  .empty { padding: 30px; text-align: center; color: var(--faint); border: 1px dashed var(--line); border-radius: 14px; font-size: 14px; }
+
+  .side .box { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+  .side h3 { margin: 0 0 10px; font-size: 11px; letter-spacing: .5px; text-transform: uppercase; color: var(--faint); font-weight: 700; }
+  .files { list-style: none; margin: 0; padding: 0; font-family: var(--mono); font-size: 12.5px; }
+  .files li { padding: 4px 0; color: var(--dim); display: flex; gap: 7px; }
+  .files li .dirname { color: var(--faint); }
+  .call { margin-top: 14px; }
+  .call pre { margin: 0; font-family: var(--mono); font-size: 11.5px; color: var(--dim); white-space: pre-wrap; word-break: break-word; background: #0a0a12; border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; line-height: 1.5; }
+  .call pre .k { color: var(--purple); } .call pre .s { color: var(--green); } .call pre .n { color: var(--amber); }
+
+  .foot { color: var(--faint); font-size: 13px; margin-top: 34px; text-align: center; line-height: 1.7; }
+  .foot a { color: var(--purple); text-decoration: none; }
+  .foot .note { max-width: 70ch; margin: 0 auto 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>findmcp<span class="dot">.</span></h1>
+    <p>A zero-dependency <strong>MCP server</strong> that lets Claude search and read one local folder — ranked <code>search_files</code>, exact <code>grep_files</code>, <code>list_files</code> and <code>read_file</code>, all read-only and confined to that folder. This page runs the <em>real</em> engine (<code>lib/bm25.js</code>, <code>lib/grep.js</code>, unchanged) over a sample project in your browser.</p>
+  </header>
+
+  <div class="bar">
+    <div class="search">
+      <svg viewBox="0 0 24 24" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input id="q" type="text" placeholder="Search the sample folder…" autocomplete="off" spellcheck="false" />
+    </div>
+    <div class="seg" id="mode">
+      <button data-mode="rank" class="active">search_files</button>
+      <button data-mode="grep">grep_files</button>
+    </div>
+  </div>
+  <div class="hint" id="hint">Ranked by BM25 — rarer words count for more, and file length is corrected for.</div>
+  <div class="chips">
+    <span>Try:</span>
+    <button>refund within thirty days</button>
+    <button>worldwide shipping</button>
+    <button>sign in password</button>
+    <button>stripe checkout</button>
+    <button>logging level</button>
+  </div>
+
+  <div class="grid">
+    <div class="results" id="results"></div>
+    <div class="side">
+      <div class="box">
+        <h3>Sample folder</h3>
+        <ul class="files" id="files"></ul>
+        <div class="call">
+          <h3 style="margin-top:14px">What Claude sends</h3>
+          <pre id="call"></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <p class="note">This demo runs findmcp's own search and grep engine in your browser over a fixed sample folder. Point the MCP server at a real folder and Claude searches your actual files — nothing is uploaded, and it can only read the one folder you start it in.</p>
+    <p>Add to Claude Code: <code style="font-family:var(--mono);color:var(--ink)">claude mcp add findmcp -- npx -y github:velutinous/findmcp</code></p>
+    <p><a href="https://github.com/velutinous/findmcp">Source on GitHub</a></p>
+  </div>
+</div>
+
+<script type="module">
+  import { buildIndex, search } from "../lib/bm25.js";
+  import { tokenize } from "../lib/tokenize.js";
+  import { snippet, highlightRanges } from "../lib/snippet.js";
+  import { buildRegex } from "../lib/regexp.js";
+  import { SAMPLE } from "./sample.js";
+
+  const index = buildIndex(SAMPLE.map((d) => ({ id: d.path, text: d.text })));
+  const byPath = new Map(SAMPLE.map((d) => [d.path, d.text]));
+  const qEl = document.getElementById("q");
+  const resultsEl = document.getElementById("results");
+  const callEl = document.getElementById("call");
+  const hintEl = document.getElementById("hint");
+  let mode = "rank";
+
+  // File list
+  document.getElementById("files").innerHTML = SAMPLE.map((d) => {
+    const slash = d.path.lastIndexOf("/");
+    const dir = slash === -1 ? "" : `<span class="dirname">${d.path.slice(0, slash + 1)}</span>`;
+    return `<li>${dir}${d.path.slice(slash + 1)}</li>`;
+  }).join("");
+
+  const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+
+  function markRanges(line, ranges) {
+    if (!ranges.length) return esc(line);
+    let out = "", at = 0;
+    for (const [s, e] of ranges) { out += esc(line.slice(at, s)) + "<mark>" + esc(line.slice(s, e)) + "</mark>"; at = e; }
+    return out + esc(line.slice(at));
+  }
+
+  function renderRank(query) {
+    const hits = search(index, query, { limit: 8 });
+    const terms = tokenize(query);
+    const top = hits[0]?.score || 1;
+    showCall("search_files", { query, limit: 8 }, hits.map((h) => ({ path: h.id, score: Number(h.score.toFixed(3)) })));
+    if (!hits.length) return empty(`No files matched “${esc(query)}”.`);
+    resultsEl.innerHTML = hits.map((h) => {
+      const snip = snippet(byPath.get(h.id), terms, { context: 1 }) || { line: 1, text: "", before: [], after: [], ranges: [] };
+      const body = [
+        ...snip.before.map((l) => `<span class="ctx">${esc(l)}</span>`),
+        markRanges(snip.text, snip.ranges),
+        ...snip.after.map((l) => `<span class="ctx">${esc(l)}</span>`),
+      ].join("\n");
+      return `<div class="card">
+        <div class="top"><span class="path">${esc(h.id)}<span class="ln">:${snip.line}</span></span><span class="score">score ${h.score.toFixed(3)}</span></div>
+        <div class="bar-wrap"><div class="bar-fill" style="width:${Math.max(6, (h.score / top) * 100)}%"></div></div>
+        <pre class="snip">${body}</pre>
+      </div>`;
+    }).join("");
+  }
+
+  function renderGrep(pattern) {
+    let re;
+    try { re = buildRegex(pattern, { regex: false, ignoreCase: true }); }
+    catch { return empty("Not a valid pattern."); }
+    const matches = [];
+    for (const { path, text } of SAMPLE) {
+      const lines = text.split("\n");
+      for (let i = 0; i < lines.length; i++) {
+        re.lastIndex = 0;
+        if (re.test(lines[i])) matches.push({ path, line: i + 1, text: lines[i] });
+        if (matches.length >= 30) break;
+      }
+      if (matches.length >= 30) break;
+    }
+    showCall("grep_files", { pattern }, matches.slice(0, 8).map((m) => ({ path: m.path, line: m.line })));
+    if (!matches.length) return empty(`No lines contain “${esc(pattern)}”.`);
+    const ranges = (line) => highlightRanges(line, [pattern.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "")]);
+    resultsEl.innerHTML = matches.map((m) => `<div class="card">
+      <div class="top"><span class="path">${esc(m.path)}<span class="ln">:${m.line}</span></span></div>
+      <pre class="snip">${markRanges(m.text, ranges(m.text))}</pre>
+    </div>`).join("");
+  }
+
+  function showCall(name, args, results) {
+    const a = Object.entries(args).map(([k, v]) => `    <span class="k">${k}</span>: ${typeof v === "number" ? `<span class="n">${v}</span>` : `<span class="s">"${esc(String(v))}"</span>`}`).join(",\n");
+    const r = results.length ? results.map((x) => `    { ${Object.entries(x).map(([k, v]) => `<span class="k">${k}</span>: ${typeof v === "number" ? `<span class="n">${v}</span>` : `<span class="s">"${esc(String(v))}"</span>`}`).join(", ")} }`).join(",\n") : "";
+    callEl.innerHTML = `tools/call <span class="k">${name}</span>\n{\n${a}\n}\n\n→ ${results.length} result${results.length === 1 ? "" : "s"}${r ? "\n[\n" + r + "\n]" : ""}`;
+  }
+
+  const empty = (msg) => { resultsEl.innerHTML = `<div class="empty">${msg}</div>`; };
+
+  function run() {
+    const query = qEl.value.trim();
+    if (!query) { resultsEl.innerHTML = `<div class="empty">Type a query to search the sample folder — or pick one above.</div>`; callEl.textContent = ""; return; }
+    mode === "rank" ? renderRank(query) : renderGrep(query);
+  }
+
+  qEl.addEventListener("input", run);
+  document.querySelectorAll("#mode button").forEach((b) => b.addEventListener("click", () => {
+    document.querySelectorAll("#mode button").forEach((x) => x.classList.remove("active"));
+    b.classList.add("active");
+    mode = b.dataset.mode;
+    hintEl.textContent = mode === "rank"
+      ? "Ranked by BM25 — rarer words count for more, and file length is corrected for."
+      : "Exact line matching, like grep — give it text you know is there.";
+    qEl.placeholder = mode === "rank" ? "Search the sample folder…" : "Find exact text…";
+    run();
+  }));
+  document.querySelectorAll(".chips button").forEach((b) => b.addEventListener("click", () => { qEl.value = b.textContent; run(); qEl.focus(); }));
+
+  qEl.value = "refund within thirty days";
+  run();
+</script>
+</body>
+</html>
