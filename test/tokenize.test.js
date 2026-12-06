@@ -32,3 +32,11 @@ test("tokenize can be told to keep stop words and skip stemming", () => {
 test("numbers survive tokenisation", () => {
   assert.deepEqual(tokenize("version 2 and 3.1"), ["version", "2", "3", "1"]);
 });
+
+test("verb and noun forms converge after the step-1b fix", () => {
+  // write/writing/writes must share a stem, or a query would miss a file that spelled it differently.
+  for (const group of [["write", "writing", "writes"], ["deploy", "deploys", "deploying"], ["hope", "hoping", "hopes"]]) {
+    assert.equal(new Set(group.map(stem)).size, 1, `${group.join("/")} should share a stem`);
+  }
+  assert.equal(stem("class"), "class"); // not over-collapsed
+});
